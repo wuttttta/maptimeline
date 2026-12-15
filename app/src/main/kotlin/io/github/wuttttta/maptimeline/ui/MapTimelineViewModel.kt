@@ -35,8 +35,8 @@ sealed class ImportState {
 private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
 private fun groupByDay(entries: List<TimelineEntry>): SortedMap<String, List<TimelineEntry>> {
-    val map = TreeMap<String, MutableList<TimelineEntry>>(compareByDescending { it })
-    for (e in entries) map.getOrPut(dayFormat.format(e.startMs)) { mutableListOf() }.add(e)
+    val map = TreeMap<String, List<TimelineEntry>>(compareByDescending { it })
+    for ((day, list) in entries.groupBy { dayFormat.format(it.startMs) }) map[day] = list
     return map
 }
 
