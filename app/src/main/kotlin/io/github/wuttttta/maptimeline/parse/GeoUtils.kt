@@ -42,23 +42,14 @@ object GeoUtils {
     }
 
     /** ISO-8601 with an explicit offset, e.g. "2025-04-04T16:00:00.000+07:00". Returns epoch millis, or null. */
+    /** ISO-8601 with offset or Z and any number of fraction digits; or a bare epoch-ms string. */
     fun parseIso(value: String?): Long? {
         if (value.isNullOrBlank()) return null
-        val formats = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-        )
-        for (pattern in formats) {
-            try {
-                val sdf = SimpleDateFormat(pattern, Locale.US)
-                if (pattern.endsWith("'Z'")) sdf.timeZone = TimeZone.getTimeZone("UTC")
-                return sdf.parse(value)?.time
-            } catch (_: Exception) {
-            }
+        return try {
+            java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            value.toLongOrNull()
         }
-        return null
     }
 
     fun isoUtc(ms: Long): String {

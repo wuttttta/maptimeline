@@ -53,16 +53,22 @@ object TakeoutParser {
         val out = mutableListOf<TimelineEntry>()
         var skipped = 0
         for (i in 0 until objects.length()) {
-            val o = objects.getJSONObject(i)
-            val entry = when {
-                o.has("placeVisit") -> parseVisit(o.getJSONObject("placeVisit"))
-                o.has("activitySegment") -> parseActivity(o.getJSONObject("activitySegment"))
-                else -> null
-            }
+            val entry = parseObject(objects.getJSONObject(i))
             if (entry != null) out += entry else skipped++
         }
         return out to skipped
     }
+
+    /** One `timelineObjects` item; also used for the website's bundle (data/SiteBundle). */
+    fun parseObject(o: JSONObject): TimelineEntry? = when {
+        o.has("placeVisit") -> parseVisit(o.getJSONObject("placeVisit"))
+        o.has("activitySegment") -> parseActivity(o.getJSONObject("activitySegment"))
+        else -> null
+    }
+
+    /** "startTimestamp" (ISO), or the pre-2022 "startTimestampMs" (epoch ms). */
+    private fun time(o: JSONObject, field: String): Long? =
+        GeoUtils.parseIso(o.optString(field, null)) ?: GeoUtils.parseIso(o.optString(field + "Ms", null))
 
     private fun e7Location(o: JSONObject?): Pair<Double, Double>? {
         if (o == null) return null
@@ -74,8 +80,8 @@ object TakeoutParser {
         val location = visit.optJSONObject("location") ?: return null
         val loc = e7Location(location) ?: return null
         val duration = visit.optJSONObject("duration") ?: return null
-        val startMs = GeoUtils.parseIso(duration.optString("startTimestamp", null)) ?: return null
-        val endMs = GeoUtils.parseIso(duration.optString("endTimestamp", null)) ?: startMs
+        val startMs = time(duration, "startTimestamp") ?: return null
+        val endMs = time(duration, "endTimestamp") ?: startMs
         return TimelineEntry.Visit(
             startMs = startMs,
             endMs = endMs,
@@ -90,8 +96,8 @@ object TakeoutParser {
 
     private fun parseActivity(segment: JSONObject): TimelineEntry.Activity? {
         val duration = segment.optJSONObject("duration") ?: return null
-        val startMs = GeoUtils.parseIso(duration.optString("startTimestamp", null)) ?: return null
-        val endMs = GeoUtils.parseIso(duration.optString("endTimestamp", null)) ?: startMs
+        val startMs = time(duration, "startTimestamp") ?: return null
+        val endMs = time(duration, "endTimestamp") ?: startMs
 
         val type = segment.optString("activityType", null)
             ?: segment.optJSONArray("activities")?.optJSONObject(0)?.optString("activityType")
@@ -109,7 +115,7 @@ object TakeoutParser {
             for (i in 0 until rawPoints.length()) {
                 val p = rawPoints.getJSONObject(i)
                 val loc = e7Location(p) ?: continue
-                val t = GeoUtils.parseIso(p.optString("timestamp", null))
+                val t = time(p, "timestamp")
                 path += GeoPoint(loc.first, loc.second, t)
             }
         }

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Train
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,8 +41,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.wuttttta.maptimeline.model.TimelineEntry
 import io.github.wuttttta.maptimeline.ui.theme.ActivityDot
@@ -84,10 +89,24 @@ fun TimelineScreen(
     onExportClick: () -> Unit,
     onClearClick: () -> Unit,
     isImporting: Boolean,
+    siteState: SiteState,
+    onConnectSite: (String) -> Unit,
+    onSyncSite: () -> Unit,
+    onDisconnectSite: () -> Unit,
+    onDismissSiteError: () -> Unit,
 ) {
     val effectiveDay = selectedDay ?: entriesByDay.keys.firstOrNull() ?: dayKeyFormat.format(Calendar.getInstance().time)
     val dayEntries = (entriesByDay[effectiveDay] ?: emptyList()).sortedBy { it.startMs }
     var menuOpen by remember { mutableStateOf(false) }
+    var showConnectDialog by remember { mutableStateOf(false) }
+    val siteConnected = siteState is SiteState.Connected || (siteState is SiteState.Failed && siteState.connected)
+    val busyText = when {
+        siteState is SiteState.Working -> siteState.step
+        isImporting -> "Importing…"
+        else -> null
+    }
+    // With no data at all, the connect card is the whole screen and shows its own error.
+    val connectCardInline = entriesByDay.isEmpty() && busyText == null && !siteConnected
 
     Scaffold(
         topBar = {
@@ -96,9 +115,17 @@ fun TimelineScreen(
                 actions = {
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (siteConnected) {
+                            DropdownMenuItem(text = { Text("Sync from website") }, onClick = { menuOpen = false; onSyncSite() })
+                        } else if (siteState !is SiteState.Working) {
+                            DropdownMenuItem(text = { Text("Load from website…") }, onClick = { menuOpen = false; showConnectDialog = true })
+                        }
                         DropdownMenuItem(text = { Text("Import data…") }, onClick = { menuOpen = false; onImportClick() })
                         DropdownMenuItem(text = { Text("Export data…") }, onClick = { menuOpen = false; onExportClick() })
                         DropdownMenuItem(text = { Text("Clear all data") }, onClick = { menuOpen = false; onClearClick() })
+                        if (siteConnected) {
+                            DropdownMenuItem(text = { Text("Forget website key") }, onClick = { menuOpen = false; onDisconnectSite() })
+                        }
                     }
                 },
             )
@@ -116,20 +143,36 @@ fun TimelineScreen(
                 MapViewComposable(entries = dayEntries, modifier = Modifier.fillMaxWidth().height(220.dp))
             }
 
-            if (isImporting) {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+            if (busyText != null) {
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp))
                         Spacer(Modifier.width(12.dp))
-                        Text("Importing…")
+                        Text(busyText)
                     }
                 }
             }
 
-            if (dayEntries.isEmpty() && !isImporting) {
+            if (siteState is SiteState.Failed && !connectCardInline) {
+                Text(
+                    siteState.message + "  (tap to dismiss)",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().clickable { onDismissSiteError() }.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
+            if (connectCardInline) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    ConnectSiteForm(
+                        error = (siteState as? SiteState.Failed)?.message,
+                        onConnect = onConnectSite,
+                    )
+                }
+            } else if (dayEntries.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (entriesByDay.isEmpty()) "No data yet — import a Takeout export or Timeline.json" else "No data for this day",
+                        if (entriesByDay.isEmpty()) "No data yet: sync or import from the ⋮ menu" else "No data for this day",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -139,6 +182,57 @@ fun TimelineScreen(
                 }
             }
         }
+    }
+
+    if (showConnectDialog) {
+        AlertDialog(
+            onDismissRequest = { showConnectDialog = false },
+            title = { Text("Load from website") },
+            text = { ConnectSiteForm(error = null, onConnect = { showConnectDialog = false; onConnectSite(it) }) },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showConnectDialog = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Key (or the website link with the key after '#') for the site's encrypted data. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConnectSiteForm(error: String?, onConnect: (String) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Your timeline", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Loads the same encrypted data as the website. Paste its key, or the whole link with the key " +
+                "after #. The key stays on this phone and unlocks the data here; it is never sent anywhere.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            label = { Text("Key or link") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            isError = error != null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { onConnect(input) }, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text("Load timeline")
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Or import a Takeout zip or Timeline.json from the ⋮ menu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -84,4 +84,10 @@ dependencies {
     // OpenStreetMap tiles: no API key / billing needed, unlike the Google Maps Android SDK
     // (which needs a key restricted to this app's release signing certificate). See README.
     implementation 'org.osmdroid:osmdroid-android:6.1.20'
+
+    // Streaming JSON for the website's ~100 MB bundle and the local cache (pure JVM, so unit-testable).
+    implementation 'com.google.code.gson:gson:2.11.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303' // android.jar's org.json is only stubs on the JVM
 }

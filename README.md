@@ -13,6 +13,18 @@ exports** as the web sibling project ([cryptid11/timeline](https://github.com/cr
 reading the same two formats it settled on after a lot of trial and error with Google's actual
 export behavior.
 
+## First launch: the website's data
+
+The app opens on the same data as the web version (cryptid11/timeline): paste the website's key,
+or the whole link with the key after `#`. It downloads the site's encrypted `data.enc`, unlocks it
+on the phone (same AES-256-GCM / PBKDF2 format the page uses), and keeps it locally. On later
+launches it asks the site whether `data.enc` changed (ETag) and reloads it only if so; "Sync from
+website" in the ⋮ menu forces a reload. The key is stored only in the app's private storage, and
+Android backup is off so neither the key nor the history goes to a cloud backup.
+
+Website data and hand-imported files are kept apart: a sync replaces the website's set, imports are
+merged on top of it.
+
 ## What it reads
 
 - **The on-device `Timeline.json`** — Settings → Location → Location services → Timeline → Export

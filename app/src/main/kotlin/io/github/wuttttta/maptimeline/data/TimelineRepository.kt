@@ -1,45 +1,71 @@
 package io.github.wuttttta.maptimeline.data
 
 import android.content.Context
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import io.github.wuttttta.maptimeline.model.GeoPoint
 import io.github.wuttttta.maptimeline.model.TimelineEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 
 /**
- * Keeps every imported entry in one local cache file (no server, nothing uploaded — the whole
- * point of this app, same as the web sibling). Importing again merges in, rather than replaces:
- * the newest entry wins when two share a kind and the same start minute, so re-importing an
- * overlapping export (e.g. a newer on-device Timeline.json after an older Takeout zip) only adds
- * what is actually new.
+ * Two local sets, both kept only on this phone:
+ *  - the website's data (replaced as a whole on every sync, so a rebuilt site drops what it dropped)
+ *  - files imported by hand (merged in: the newest import wins on the same kind + start minute)
+ * The app shows both together, imports winning where they overlap the website's data.
+ *
+ * Files are written and read as streams: the full history is tens of MB, too big for one string.
  */
 class TimelineRepository(context: Context) {
-    private val cacheFile = File(context.filesDir, "timeline_cache.json")
+    private val siteFile = File(context.filesDir, "site_cache.json")
+    private val importFile = File(context.filesDir, "timeline_cache.json") // name kept from v1.0.2
+    private var site: List<TimelineEntry> = emptyList()
+    private var imported: List<TimelineEntry> = emptyList()
+
     private val _entries = MutableStateFlow<List<TimelineEntry>>(emptyList())
     val entries: StateFlow<List<TimelineEntry>> = _entries.asStateFlow()
 
+    val hasSiteData: Boolean get() = site.isNotEmpty()
+
     fun loadFromDisk() {
-        if (!cacheFile.exists()) return
-        _entries.value = decode(cacheFile.readText())
+        site = read(siteFile)
+        imported = read(importFile)
+        publish()
     }
 
-    /** Merges [newEntries] into the store (by kind + start-minute) and persists the result. */
-    fun merge(newEntries: List<TimelineEntry>) {
+    fun replaceSiteData(list: List<TimelineEntry>) {
+        write(siteFile, list)
+        site = list
+        publish()
+    }
+
+    /** Returns how many entries were new or changed. */
+    fun mergeImport(newEntries: List<TimelineEntry>): Int {
         val byKey = LinkedHashMap<String, TimelineEntry>()
-        for (e in _entries.value) byKey[key(e)] = e
-        for (e in newEntries) byKey[key(e)] = e
+        for (e in imported) byKey[key(e)] = e
+        var changed = 0
+        for (e in newEntries) if (byKey.put(key(e), e) != e) changed++
         val merged = byKey.values.sortedBy { it.startMs }
-        _entries.value = merged
-        cacheFile.writeText(encode(merged))
+        write(importFile, merged)
+        imported = merged
+        publish()
+        return changed
     }
 
     fun clear() {
-        _entries.value = emptyList()
-        cacheFile.delete()
+        site = emptyList(); imported = emptyList()
+        siteFile.delete(); importFile.delete()
+        publish()
+    }
+
+    private fun publish() {
+        val byKey = LinkedHashMap<String, TimelineEntry>()
+        for (e in site) byKey[key(e)] = e
+        for (e in imported) byKey[key(e)] = e
+        _entries.value = byKey.values.sortedBy { it.startMs }
     }
 
     private fun key(e: TimelineEntry): String {
@@ -47,63 +73,105 @@ class TimelineRepository(context: Context) {
         return "$kind:${e.startMs / 60_000}"
     }
 
-    private fun encode(list: List<TimelineEntry>): String {
-        val arr = JSONArray()
-        for (e in list) {
-            val o = JSONObject()
-            o.put("start", e.startMs)
-            o.put("end", e.endMs)
-            when (e) {
-                is TimelineEntry.Visit -> {
-                    o.put("kind", "visit")
-                    o.put("lat", e.lat); o.put("lng", e.lng)
-                    o.put("name", e.name); o.put("placeId", e.placeId)
-                    o.put("address", e.address); o.put("semanticType", e.semanticType)
-                }
-                is TimelineEntry.Activity -> {
-                    o.put("kind", "activity")
-                    o.put("activityType", e.activityType)
-                    o.put("distance", e.distanceMeters)
-                    val pathArr = JSONArray()
-                    for (p in e.path) {
-                        val po = JSONObject()
-                        po.put("lat", p.lat); po.put("lng", p.lng)
-                        if (p.atMs != null) po.put("t", p.atMs)
-                        pathArr.put(po)
+    private fun write(file: File, list: List<TimelineEntry>) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        JsonWriter(tmp.bufferedWriter()).use { w ->
+            w.beginArray()
+            for (e in list) {
+                w.beginObject()
+                w.name("start").value(e.startMs)
+                w.name("end").value(e.endMs)
+                when (e) {
+                    is TimelineEntry.Visit -> {
+                        w.name("kind").value("visit")
+                        w.name("lat").value(e.lat)
+                        w.name("lng").value(e.lng)
+                        w.name("name").value(e.name)
+                        w.name("placeId").value(e.placeId)
+                        w.name("address").value(e.address)
+                        w.name("semanticType").value(e.semanticType)
                     }
-                    o.put("path", pathArr)
+                    is TimelineEntry.Activity -> {
+                        w.name("kind").value("activity")
+                        w.name("activityType").value(e.activityType)
+                        if (e.distanceMeters != null && e.distanceMeters.isFinite()) w.name("distance").value(e.distanceMeters)
+                        w.name("path").beginArray()
+                        for (p in e.path) {
+                            w.beginObject()
+                            w.name("lat").value(p.lat)
+                            w.name("lng").value(p.lng)
+                            if (p.atMs != null) w.name("t").value(p.atMs)
+                            w.endObject()
+                        }
+                        w.endArray()
+                    }
                 }
+                w.endObject()
             }
-            arr.put(o)
+            w.endArray()
         }
-        return arr.toString()
+        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
-    private fun decode(text: String): List<TimelineEntry> {
-        val arr = JSONArray(text)
-        val out = mutableListOf<TimelineEntry>()
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val start = o.getLong("start")
-            val end = o.getLong("end")
-            when (o.getString("kind")) {
-                "visit" -> out += TimelineEntry.Visit(
-                    start, end, o.getDouble("lat"), o.getDouble("lng"),
-                    o.optString("name"), o.optString("placeId"), o.optString("address"), o.optString("semanticType"),
-                )
-                "activity" -> {
-                    val pathArr = o.getJSONArray("path")
-                    val path = (0 until pathArr.length()).map { j ->
-                        val po = pathArr.getJSONObject(j)
-                        GeoPoint(po.getDouble("lat"), po.getDouble("lng"), if (po.has("t")) po.getLong("t") else null)
+    private fun read(file: File): List<TimelineEntry> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val out = ArrayList<TimelineEntry>()
+            JsonReader(file.bufferedReader()).use { r ->
+                r.beginArray()
+                while (r.hasNext()) readEntry(r)?.let { out += it }
+                r.endArray()
+            }
+            out
+        }.getOrElse { emptyList() } // a corrupt cache is dropped, not a crash loop
+    }
+
+    private fun readEntry(r: JsonReader): TimelineEntry? {
+        var start = 0L; var end = 0L; var kind = ""
+        var lat = 0.0; var lng = 0.0
+        var name = ""; var placeId = ""; var address = ""; var semanticType = ""
+        var activityType = "UNKNOWN"; var distance: Double? = null
+        val path = ArrayList<GeoPoint>()
+        r.beginObject()
+        while (r.hasNext()) {
+            when (r.nextName()) {
+                "start" -> start = r.nextLong()
+                "end" -> end = r.nextLong()
+                "kind" -> kind = r.nextString()
+                "lat" -> lat = r.nextDouble()
+                "lng" -> lng = r.nextDouble()
+                "name" -> name = r.nextString()
+                "placeId" -> placeId = r.nextString()
+                "address" -> address = r.nextString()
+                "semanticType" -> semanticType = r.nextString()
+                "activityType" -> activityType = r.nextString()
+                "distance" -> { if (r.peek() == JsonToken.NULL) r.nextNull() else distance = r.nextDouble() }
+                "path" -> {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        var plat = 0.0; var plng = 0.0; var t: Long? = null
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            when (r.nextName()) {
+                                "lat" -> plat = r.nextDouble()
+                                "lng" -> plng = r.nextDouble()
+                                "t" -> t = r.nextLong()
+                                else -> r.skipValue()
+                            }
+                        }
+                        r.endObject()
+                        path += GeoPoint(plat, plng, t)
                     }
-                    out += TimelineEntry.Activity(
-                        start, end, o.optString("activityType", "UNKNOWN"),
-                        if (o.isNull("distance")) null else o.optDouble("distance"), path,
-                    )
+                    r.endArray()
                 }
+                else -> r.skipValue()
             }
         }
-        return out
+        r.endObject()
+        return when (kind) {
+            "visit" -> TimelineEntry.Visit(start, end, lat, lng, name, placeId, address, semanticType)
+            "activity" -> TimelineEntry.Activity(start, end, activityType, distance, path)
+            else -> null
+        }
     }
 }

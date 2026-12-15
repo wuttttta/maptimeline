@@ -50,6 +50,7 @@ private fun MapTimelineApp(viewModel: MapTimelineViewModel) {
     val entriesByDay by viewModel.entriesByDay.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val siteState by viewModel.siteState.collectAsStateWithLifecycle()
 
     var showExportPicker by remember { mutableStateOf(false) }
     var pendingFormat by remember { mutableStateOf<ExportFormat?>(null) }
@@ -95,6 +96,11 @@ private fun MapTimelineApp(viewModel: MapTimelineViewModel) {
         onExportClick = { showExportPicker = true },
         onClearClick = { showClearConfirm = true },
         isImporting = importState is ImportState.Loading,
+        siteState = siteState,
+        onConnectSite = viewModel::connectSite,
+        onSyncSite = viewModel::syncSite,
+        onDisconnectSite = viewModel::disconnectSite,
+        onDismissSiteError = viewModel::clearSiteError,
     )
 
     if (showExportPicker) {

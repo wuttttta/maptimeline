@@ -34,7 +34,7 @@ jobs:
         # Errors are re-emitted as annotations, which (unlike logs) are readable without a login.
         run: |
           set -o pipefail
-          if ! ./gradlew --no-daemon assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=$VERSION 2>&1 | tee gradle.log; then
+          if ! ./gradlew --no-daemon testDebugUnitTest assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=$VERSION 2>&1 | tee gradle.log; then
             { grep -E '^e: |error:|FAILED$' gradle.log || true; } | head -40 | while IFS= read -r l; do echo "::error::$l"; done
             { awk '/What went wrong/{f=1} f{print} /^\* Try:/{f=0}' gradle.log | head -60; echo '--- last lines ---'; tail -40 gradle.log; } \
               | python3 -c 'import sys; print("::error title=gradle::" + sys.stdin.read().replace("%","%25").replace("\r","").replace("\n","%0A"))'
