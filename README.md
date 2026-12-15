@@ -1,5 +1,11 @@
 # Map Timeline (Android)
 
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/wuttttta/maptimeline)
+
+Tap the badge on your phone to add the app to [Obtainium](https://obtainium.imranr.dev/); it then
+updates itself from this repo's [releases](https://github.com/wuttttta/maptimeline/releases). You can
+also install the APK from the latest release by hand.
+
 A native Android app that looks and works like Google Maps' own Timeline screen: a day-by-day
 list of visits and activities connected by a vertical line (the signature Timeline visual), a map
 for the selected day, date navigation, and import/export — built from the **same downloaded
