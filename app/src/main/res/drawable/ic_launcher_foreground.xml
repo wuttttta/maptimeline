@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A simple pin-on-line glyph, since this is a Timeline app; avoids needing a raster icon asset. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30 C44,30 36,38 36,48 C36,60 54,80 54,80 C54,80 72,60 72,48 C72,38 64,30 54,30 Z M54,56 C49.58,56 46,52.42 46,48 C46,43.58 49.58,40 54,40 C58.42,40 62,43.58 62,48 C62,52.42 58.42,56 54,56 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M18,78 L30,78 M38,78 L50,78 M58,78 L70,78 M78,78 L90,78"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+</vector>
